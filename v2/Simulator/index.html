@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>StreamGlow Simulator / 流光模拟器</title>
+  <style>
+    :root {
+      --bg: #080b10;
+      --panel: rgba(18, 24, 34, 0.78);
+      --panel-strong: rgba(25, 34, 49, 0.92);
+      --line: rgba(174, 220, 255, 0.16);
+      --text: #e9f7ff;
+      --muted: #8fa2b7;
+      --red: #ff3b4f;
+      --yellow: #ffd64d;
+      --green: #45ff91;
+      --cyan: #6be4ff;
+      --shadow-red: rgba(255, 59, 79, 0.72);
+      --shadow-yellow: rgba(255, 214, 77, 0.78);
+      --shadow-green: rgba(69, 255, 145, 0.78);
+      --radius: 28px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 15% 20%, rgba(80, 255, 176, 0.16), transparent 26%),
+        radial-gradient(circle at 82% 18%, rgba(95, 180, 255, 0.18), transparent 30%),
+        radial-gradient(circle at 50% 100%, rgba(255, 214, 77, 0.12), transparent 32%),
+        linear-gradient(145deg, #05070b 0%, #0a111a 44%, #040608 100%);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+      background-size: 38px 38px;
+      mask-image: radial-gradient(circle at center, black, transparent 72%);
+    }
+
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.08;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+
+    .shell {
+      width: min(1180px, calc(100vw - 36px));
+      margin: 0 auto;
+      padding: 44px 0 56px;
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 24px;
+      align-items: stretch;
+    }
+
+    .card {
+      border: 1px solid var(--line);
+      background: linear-gradient(180deg, var(--panel), rgba(8, 12, 18, 0.72));
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      border-radius: var(--radius);
+      backdrop-filter: blur(18px);
+    }
+
+    .intro {
+      padding: 36px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .intro::after {
+      content: "STREAM";
+      position: absolute;
+      right: -18px;
+      bottom: -22px;
+      color: rgba(255, 255, 255, 0.035);
+      font-size: 110px;
+      font-weight: 900;
+      letter-spacing: -8px;
+      pointer-events: none;
+    }
+
+    .kicker {
+      color: var(--cyan);
+      font-size: 13px;
+      letter-spacing: 0.28em;
+      text-transform: uppercase;
+      margin-bottom: 16px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(44px, 7vw, 86px);
+      line-height: 0.92;
+      letter-spacing: -0.08em;
+    }
+
+    .cn-title {
+      display: inline-block;
+      margin-left: 12px;
+      color: var(--green);
+      font-size: 0.42em;
+      letter-spacing: 0.08em;
+      vertical-align: middle;
+    }
+
+    .subtitle {
+      max-width: 640px;
+      margin: 22px 0 0;
+      color: #b9c8d8;
+      font-size: 16px;
+      line-height: 1.75;
+    }
+
+    .status-board {
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+      min-height: 300px;
+    }
+
+    .current-state {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: start;
+      padding: 18px;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.045);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .state-label {
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.18em;
+      margin-bottom: 8px;
+    }
+
+    .state-name {
+      font-size: 28px;
+      color: white;
+      letter-spacing: -0.04em;
+    }
+
+    .state-meaning {
+      text-align: right;
+      color: #b7c7d7;
+      line-height: 1.5;
+      max-width: 230px;
+    }
+
+    .device {
+      position: relative;
+      padding: 34px 28px 28px;
+      border-radius: 34px;
+      background:
+        linear-gradient(155deg, rgba(255,255,255,0.13), rgba(255,255,255,0.035)),
+        #0d121a;
+      border: 1px solid rgba(255,255,255,0.12);
+      box-shadow: inset 0 0 40px rgba(0,0,0,0.34), 0 18px 50px rgba(0,0,0,0.35);
+    }
+
+    .device-topline {
+      position: absolute;
+      left: 28px;
+      right: 28px;
+      top: 16px;
+      height: 3px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--red), var(--yellow), var(--green));
+      opacity: 0.65;
+    }
+
+    .led-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 24px;
+      align-items: center;
+      justify-items: center;
+      margin-top: 22px;
+    }
+
+    .led-wrap {
+      display: grid;
+      gap: 14px;
+      justify-items: center;
+    }
+
+    .led {
+      width: clamp(86px, 12vw, 132px);
+      aspect-ratio: 1;
+      border-radius: 50%;
+      position: relative;
+      background: radial-gradient(circle at 35% 28%, rgba(255,255,255,0.2), rgba(255,255,255,0.05) 18%, rgba(0,0,0,0.72) 72%);
+      border: 1px solid rgba(255,255,255,0.14);
+      box-shadow: inset 0 10px 28px rgba(255,255,255,0.04), inset 0 -18px 32px rgba(0,0,0,0.48), 0 12px 34px rgba(0,0,0,0.42);
+      transform: translateZ(0);
+    }
+
+    .led::before {
+      content: "";
+      position: absolute;
+      inset: 13%;
+      border-radius: inherit;
+      background: var(--led-color);
+      opacity: var(--intensity, 0.08);
+      box-shadow: 0 0 calc(12px + var(--intensity, 0) * 80px) calc(var(--intensity, 0) * 28px) var(--led-shadow);
+      transition: opacity 140ms ease, box-shadow 140ms ease;
+    }
+
+    .led::after {
+      content: "";
+      position: absolute;
+      width: 28%;
+      height: 18%;
+      left: 26%;
+      top: 20%;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.5);
+      filter: blur(5px);
+      opacity: calc(0.08 + var(--intensity, 0) * 0.35);
+      transform: rotate(-18deg);
+    }
+
+    .red { --led-color: var(--red); --led-shadow: var(--shadow-red); }
+    .yellow { --led-color: var(--yellow); --led-shadow: var(--shadow-yellow); }
+    .green { --led-color: var(--green); --led-shadow: var(--shadow-green); }
+
+    .led-name {
+      color: var(--muted);
+      font-size: 12px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 0.96fr;
+      gap: 24px;
+      margin-top: 24px;
+    }
+
+    .control-card {
+      padding: 26px;
+    }
+
+    .section-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+
+    .section-title h2 {
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: -0.03em;
+    }
+
+    .hint {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .buttons {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid rgba(255,255,255,0.12);
+      color: var(--text);
+      background: rgba(255,255,255,0.055);
+      border-radius: 16px;
+      padding: 13px 14px;
+      font: inherit;
+      cursor: pointer;
+      transition: transform 160ms ease, border-color 160ms ease, background 160ms ease, box-shadow 160ms ease;
+      text-align: left;
+    }
+
+    button:hover {
+      transform: translateY(-2px);
+      border-color: rgba(107,228,255,0.42);
+      background: rgba(107,228,255,0.08);
+      box-shadow: 0 12px 26px rgba(0,0,0,0.2);
+    }
+
+    button.active {
+      border-color: rgba(69,255,145,0.5);
+      background: rgba(69,255,145,0.12);
+      box-shadow: 0 0 24px rgba(69,255,145,0.12);
+    }
+
+    button .small {
+      display: block;
+      color: var(--muted);
+      margin-top: 5px;
+      font-size: 11px;
+      line-height: 1.35;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 142px;
+      resize: vertical;
+      border: 1px solid rgba(255,255,255,0.13);
+      border-radius: 18px;
+      padding: 16px;
+      color: #dff5ff;
+      background: rgba(0,0,0,0.28);
+      outline: none;
+      font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    textarea:focus {
+      border-color: rgba(107,228,255,0.48);
+      box-shadow: 0 0 0 4px rgba(107,228,255,0.08);
+    }
+
+    .json-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .daemon-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .daemon-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .daemon-status::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #687384;
+    }
+
+    .daemon-status.connected::before {
+      background: var(--green);
+      box-shadow: 0 0 16px var(--shadow-green);
+    }
+
+    .daemon-status.error::before {
+      background: var(--red);
+      box-shadow: 0 0 16px var(--shadow-red);
+    }
+
+    .url-input {
+      flex: 1 1 240px;
+      min-width: 0;
+      border: 1px solid rgba(255,255,255,0.13);
+      border-radius: 14px;
+      padding: 12px 13px;
+      color: #dff5ff;
+      background: rgba(0,0,0,0.28);
+      outline: none;
+      font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    .event-log {
+      margin-top: 14px;
+      max-height: 126px;
+      overflow: auto;
+      padding: 14px;
+      border-radius: 16px;
+      background: rgba(0,0,0,0.22);
+      border: 1px solid rgba(255,255,255,0.08);
+      color: #a8bfd2;
+      font-size: 12px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+    }
+
+    .send-button {
+      text-align: center;
+      background: linear-gradient(135deg, rgba(69,255,145,0.2), rgba(107,228,255,0.12));
+      flex: 0 0 auto;
+    }
+
+    .error-text {
+      color: #ff8995;
+      font-size: 12px;
+      min-height: 18px;
+    }
+
+    .protocol-preview {
+      margin-top: 24px;
+      padding: 18px;
+      border-radius: 18px;
+      background: rgba(0,0,0,0.26);
+      border: 1px solid rgba(255,255,255,0.09);
+      color: #bfe7ff;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .footer {
+      margin-top: 26px;
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+    }
+
+    @media (max-width: 860px) {
+      .hero, .controls {
+        grid-template-columns: 1fr;
+      }
+      .state-meaning {
+        text-align: left;
+      }
+      .current-state {
+        flex-direction: column;
+      }
+    }
+
+    @keyframes blinkRed {
+      0%, 49% { --intensity: 1; }
+      50%, 100% { --intensity: 0.08; }
+    }
+
+    @keyframes blinkYellow {
+      0%, 49% { --intensity: 1; }
+      50%, 100% { --intensity: 0.08; }
+    }
+
+    @keyframes breatheGreen {
+      0%, 100% { --intensity: 0.16; }
+      50% { --intensity: 1; }
+    }
+
+    @keyframes startFlash {
+      0%, 62% { --intensity: 1; }
+      63%, 100% { --intensity: 0.08; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <section class="hero">
+      <div class="card intro">
+        <div class="kicker">StreamGlow Simulator</div>
+        <h1>StreamGlow <span class="cn-title">流光</span></h1>
+        <p class="subtitle">
+          一个无需连接 ESP32-C3 的纯前端灯效模拟器。点击状态按钮或输入通用状态协议 JSON，预览红、黄、绿三颗 LED 的默认灯效。
+        </p>
+      </div>
+
+      <div class="card status-board">
+        <div class="current-state">
+          <div>
+            <div class="state-label">Current State</div>
+            <div class="state-name" id="stateName">success</div>
+          </div>
+          <div class="state-meaning" id="stateMeaning">处理完成，当前空闲</div>
+        </div>
+
+        <div class="device" aria-label="StreamGlow LED device preview">
+          <div class="device-topline"></div>
+          <div class="led-row">
+            <div class="led-wrap">
+              <div class="led red" id="redLed" style="--intensity: 0.08"></div>
+              <div class="led-name">Red</div>
+            </div>
+            <div class="led-wrap">
+              <div class="led yellow" id="yellowLed" style="--intensity: 0.08"></div>
+              <div class="led-name">Yellow</div>
+            </div>
+            <div class="led-wrap">
+              <div class="led green" id="greenLed" style="--intensity: 1"></div>
+              <div class="led-name">Green</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="controls">
+      <div class="card control-card">
+        <div class="section-title">
+          <h2>状态按钮</h2>
+          <span class="hint">PromLight 默认灯效</span>
+        </div>
+        <div class="buttons" id="buttons"></div>
+      </div>
+
+      <div class="card control-card">
+        <div class="section-title">
+          <h2>JSON 状态协议</h2>
+          <span class="hint">JSON line preview</span>
+        </div>
+        <textarea id="jsonInput" spellcheck="false">{"state":"success","source":"simulator","message":"idle"}</textarea>
+        <div class="json-actions">
+          <button class="send-button" id="sendJson">Send JSON</button>
+          <div class="error-text" id="errorText"></div>
+        </div>
+        <pre class="protocol-preview" id="protocolPreview"></pre>
+
+        <div class="section-title" style="margin-top: 24px;">
+          <h2>Daemon 实时事件</h2>
+          <span class="hint">SSE · 真实 Hook 效果</span>
+        </div>
+        <div class="daemon-row">
+          <input class="url-input" id="eventUrl" value="http://127.0.0.1:47801/events" />
+          <button class="send-button" id="connectDaemon">Connect</button>
+          <button id="disconnectDaemon">Disconnect</button>
+          <span class="daemon-status" id="daemonStatus">disconnected</span>
+        </div>
+        <div class="event-log" id="eventLog">等待连接 StreamGlow daemon...</div>
+      </div>
+    </section>
+
+    <div class="footer">StreamGlow / 流光 · Pure Frontend LED Simulator · No hardware required</div>
+  </main>
+
+  <script>
+    const states = {
+      session_start: {
+        label: '新对话开始',
+        effect: '三灯闪一下 → 绿灯常亮',
+        meaning: '新对话开始',
+      },
+      thinking: {
+        label: '正在思考',
+        effect: '黄灯常亮',
+        meaning: '正在处理：思考、修改文件、执行命令',
+      },
+      generating: {
+        label: '正在生成',
+        effect: '黄灯常亮',
+        meaning: 'AI 正在生成输出，归入正在处理',
+      },
+      busy: {
+        label: '工具执行中',
+        effect: '黄灯常亮',
+        meaning: '工具或命令执行中，归入正在处理',
+      },
+      success: {
+        label: '完成空闲',
+        effect: '绿灯常亮',
+        meaning: '处理完成，当前空闲',
+      },
+      error: {
+        label: '本轮出错',
+        effect: '红灯闪烁',
+        meaning: '本轮出现错误',
+      },
+      alarm: {
+        label: '等待确认',
+        effect: '黄灯闪烁',
+        meaning: '正在等待确认或回复',
+      },
+      off: {
+        label: '对话结束',
+        effect: '绿灯长周期呼吸',
+        meaning: '对话结束',
+      },
+    };
+
+    const redLed = document.getElementById('redLed');
+    const yellowLed = document.getElementById('yellowLed');
+    const greenLed = document.getElementById('greenLed');
+    const stateName = document.getElementById('stateName');
+    const stateMeaning = document.getElementById('stateMeaning');
+    const jsonInput = document.getElementById('jsonInput');
+    const protocolPreview = document.getElementById('protocolPreview');
+    const errorText = document.getElementById('errorText');
+    const buttons = document.getElementById('buttons');
+    const eventUrl = document.getElementById('eventUrl');
+    const connectDaemon = document.getElementById('connectDaemon');
+    const disconnectDaemon = document.getElementById('disconnectDaemon');
+    const daemonStatus = document.getElementById('daemonStatus');
+    const eventLog = document.getElementById('eventLog');
+
+    let eventSource = null;
+
+    let activeState = 'success';
+    let sessionTimer = null;
+
+    function clearAnimations() {
+      for (const led of [redLed, yellowLed, greenLed]) {
+        led.style.animation = 'none';
+        led.style.setProperty('--intensity', '0.08');
+      }
+      if (sessionTimer) {
+        clearTimeout(sessionTimer);
+        sessionTimer = null;
+      }
+    }
+
+    function setLed(red, yellow, green) {
+      redLed.style.setProperty('--intensity', red);
+      yellowLed.style.setProperty('--intensity', yellow);
+      greenLed.style.setProperty('--intensity', green);
+    }
+
+    function applyState(nextState, source = 'simulator', message = '') {
+      if (!states[nextState]) {
+        throw new Error(`Unknown state: ${nextState}`);
+      }
+
+      activeState = nextState;
+      clearAnimations();
+      stateName.textContent = nextState;
+      stateMeaning.textContent = states[nextState].meaning;
+
+      document.querySelectorAll('button[data-state]').forEach(button => {
+        button.classList.toggle('active', button.dataset.state === nextState);
+      });
+
+      switch (nextState) {
+        case 'session_start':
+          redLed.style.animation = 'startFlash 260ms ease-out 1';
+          yellowLed.style.animation = 'startFlash 260ms ease-out 1';
+          greenLed.style.animation = 'startFlash 260ms ease-out 1';
+          sessionTimer = setTimeout(() => {
+            clearAnimations();
+            setLed('0.08', '0.08', '1');
+          }, 280);
+          break;
+        case 'thinking':
+        case 'generating':
+        case 'busy':
+          setLed('0.08', '1', '0.08');
+          break;
+        case 'success':
+          setLed('0.08', '0.08', '1');
+          break;
+        case 'error':
+          redLed.style.animation = 'blinkRed 1000ms steps(1, end) infinite';
+          setLed('1', '0.08', '0.08');
+          break;
+        case 'alarm':
+          yellowLed.style.animation = 'blinkYellow 1000ms steps(1, end) infinite';
+          setLed('0.08', '1', '0.08');
+          break;
+        case 'off':
+          greenLed.style.animation = 'breatheGreen 4000ms ease-in-out infinite';
+          setLed('0.08', '0.08', '0.4');
+          break;
+      }
+
+      const payload = { state: nextState, source, message: message || states[nextState].label };
+      jsonInput.value = JSON.stringify(payload, null, 2);
+      protocolPreview.textContent = JSON.stringify(payload) + '\\n';
+      errorText.textContent = '';
+    }
+
+    function renderButtons() {
+      buttons.innerHTML = '';
+      for (const [state, meta] of Object.entries(states)) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.state = state;
+        button.innerHTML = `${state}<span class="small">${meta.label} · ${meta.effect}</span>`;
+        button.addEventListener('click', () => applyState(state));
+        buttons.appendChild(button);
+      }
+    }
+
+    function appendEventLog(line) {
+      const time = new Date().toLocaleTimeString();
+      eventLog.textContent = `[${time}] ${line}\n` + eventLog.textContent;
+    }
+
+    function setDaemonStatus(text, statusClass = '') {
+      daemonStatus.textContent = text;
+      daemonStatus.className = `daemon-status ${statusClass}`.trim();
+    }
+
+    function disconnectFromDaemon() {
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+      setDaemonStatus('disconnected');
+      appendEventLog('daemon disconnected');
+    }
+
+    function connectToDaemon() {
+      disconnectFromDaemon();
+      const url = eventUrl.value.trim();
+      if (!url) {
+        setDaemonStatus('missing url', 'error');
+        return;
+      }
+
+      setDaemonStatus('connecting...');
+      appendEventLog(`connecting ${url}`);
+      eventSource = new EventSource(url);
+
+      eventSource.onopen = () => {
+        setDaemonStatus('connected', 'connected');
+        appendEventLog('daemon connected');
+      };
+
+      eventSource.addEventListener('state', event => {
+        try {
+          const payload = JSON.parse(event.data);
+          applyState(String(payload.state), payload.source || 'daemon', payload.message || '');
+          appendEventLog(event.data);
+        } catch (error) {
+          setDaemonStatus('bad event', 'error');
+          appendEventLog(`bad event: ${error.message}`);
+        }
+      });
+
+      eventSource.onerror = () => {
+        setDaemonStatus('connection error', 'error');
+        appendEventLog('daemon connection error; retrying automatically');
+      };
+    }
+
+    document.getElementById('sendJson').addEventListener('click', () => {
+      try {
+        const payload = JSON.parse(jsonInput.value);
+        if (!payload || typeof payload !== 'object') {
+          throw new Error('Payload must be a JSON object');
+        }
+        if (!payload.state) {
+          throw new Error('Missing required field: state');
+        }
+        applyState(String(payload.state), payload.source || 'json', payload.message || '');
+      } catch (error) {
+        errorText.textContent = error.message;
+      }
+    });
+
+    connectDaemon.addEventListener('click', connectToDaemon);
+    disconnectDaemon.addEventListener('click', disconnectFromDaemon);
+
+    renderButtons();
+    applyState(activeState);
+  </script>
+</body>
+</html>

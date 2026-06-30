@@ -1,0 +1,23 @@
+{
+  "adapter": "claude",
+  "transport": "ble",
+  "tcp": {
+    "host": "192.168.1.100",
+    "port": 47800,
+    "timeout": 0.35
+  },
+  "ble": {
+    "device_name": "STREAMGLOW",
+    "characteristic_uuid": "0000FFE1-0000-1000-8000-00805F9B34FB",
+    "scan_timeout": 5.0,
+    "write_timeout": 5.0
+  },
+  "simulator": {
+    "host": "127.0.0.1",
+    "port": 47801
+  },
+  "daemon": {
+    "host": "127.0.0.1",
+    "port": 47800
+  }
+}
