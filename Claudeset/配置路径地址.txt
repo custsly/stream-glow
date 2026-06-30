@@ -1,0 +1,1 @@
+一般默认在"C:\Users\你的电脑用户名\.claude\settings.json"

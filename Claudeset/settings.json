@@ -1,0 +1,79 @@
+{
+  "env": {
+    "ANTHROPIC_AUTH_TOKEN": "PROXY_MANAGED",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:15721",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME": "deepseek-v4-pro",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-7",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME": "deepseek-v4-pro",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-4-6",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME": "deepseek-v4-pro"
+  },
+  "includeCoAuthoredBy": false,
+  "theme": "dark", 
+ "statusLine": {
+  "type": "command",
+  "command": "python \"C:\\Users\\yanqisui\\Desktop\\esp32hook\\main.py\" --host 192.168.31.106 --port 8080 --mode statusline",
+  "padding": 0
+},
+"hooks": {
+  "UserPromptSubmit": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python \"C:\\Users\\yanqisui\\Desktop\\esp32hook\\main.py\" --host 192.168.31.106 --port 8080 --mode hook",
+          "timeout": 2
+        }
+      ]
+    }
+  ],
+  "PreToolUse": [
+    {
+      "matcher": "*",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python \"C:\\Users\\yanqisui\\Desktop\\esp32hook\\main.py\" --host 192.168.31.106 --port 8080 --mode hook",
+          "timeout": 2
+        }
+      ]
+    }
+  ],
+  "PostToolUse": [
+    {
+      "matcher": "*",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python \"C:\\Users\\yanqisui\\Desktop\\esp32hook\\main.py\" --host 192.168.31.106 --port 8080 --mode hook",
+          "timeout": 2
+        }
+      ]
+    }
+  ],
+  "Notification": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python \"C:\\Users\\yanqisui\\Desktop\\esp32hook\\main.py\" --host 192.168.31.106 --port 8080 --mode hook",
+          "timeout": 2
+        }
+      ]
+    }
+  ],
+  "Stop": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python \"C:\\Users\\yanqisui\\Desktop\\esp32hook\\main.py\" --host 192.168.31.106 --port 8080 --mode hook",
+          "timeout": 2
+        }
+      ]
+    }
+  ]
+}
+}
+
