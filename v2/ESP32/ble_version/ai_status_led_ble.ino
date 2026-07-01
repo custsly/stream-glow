@@ -26,7 +26,9 @@ const bool ACTIVE_LOW = false;
 const char *BLE_DEVICE_NAME = "STREAMGLOW";
 const char *BLE_SERVICE_UUID = "0000FFE0-0000-1000-8000-00805F9B34FB";
 const char *BLE_CHAR_UUID = "0000FFE1-0000-1000-8000-00805F9B34FB";
-const unsigned long BLE_ADV_TIMEOUT_MS = 300000;
+// StreamGlow is a status light, so it advertises continuously by default.
+// Set to a positive value only if you explicitly want advertising to stop after a timeout.
+const unsigned long BLE_ADV_TIMEOUT_MS = 0;
 
 enum AiState {
   STATE_SESSION_START,
@@ -325,7 +327,7 @@ void setup() {
 void loop() {
   updateLedAnimation();
 
-  if (advertisingActive && !deviceConnected && millis() - advertisingStartedMs > BLE_ADV_TIMEOUT_MS) {
+  if (BLE_ADV_TIMEOUT_MS > 0 && advertisingActive && !deviceConnected && millis() - advertisingStartedMs > BLE_ADV_TIMEOUT_MS) {
     NimBLEDevice::getAdvertising()->stop();
     advertisingActive = false;
     Serial.println("BLE advertising stopped after timeout");

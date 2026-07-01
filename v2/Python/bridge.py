@@ -81,6 +81,18 @@ def normalize_state(state: Any) -> Optional[str]:
     return None
 
 
+def daemon_config(config: dict[str, Any]) -> dict[str, Any]:
+    return config.get("daemon", {}) if isinstance(config.get("daemon", {}), dict) else {}
+
+
+def get_local_host(args: argparse.Namespace, config: dict[str, Any]) -> str:
+    return args.local_host or daemon_config(config).get("host") or DEFAULT_LOCAL_HOST
+
+
+def get_local_port(args: argparse.Namespace, config: dict[str, Any]) -> int:
+    return args.local_port or daemon_config(config).get("port") or DEFAULT_LOCAL_PORT
+
+
 def load_adapter(name: str):
     return importlib.import_module(f"adapters.{name}")
 
@@ -94,7 +106,7 @@ def infer_state(payload: dict[str, Any], adapter_name: str, explicit_state: Opti
     return normalize_state(adapter.infer_state(payload))
 
 
-def create_transport(args: argparse.Namespace, config: dict[str, Any]) -> Transport:
+def create_transport(args: argparse.Namespace, config: dict[str, Any], *, start_simulator: bool = True) -> Transport:
     transport_name = args.transport or config.get("transport") or "tcp"
 
     if transport_name == "tcp":
@@ -115,6 +127,8 @@ def create_transport(args: argparse.Namespace, config: dict[str, Any]) -> Transp
         )
 
     if transport_name == "simulator":
+        if not start_simulator:
+            raise ValueError("send --transport simulator would create a private transient event server; start `bridge.py serve --transport simulator` and send to that daemon instead")
         simulator_config = config.get("simulator", {})
         transport = SimulatorTransport(
             event_host=args.simulator_host or simulator_config.get("host", "127.0.0.1"),
@@ -150,7 +164,15 @@ def command_send(args: argparse.Namespace) -> int:
         print(f"invalid state: {args.state}", file=sys.stderr)
         return 2
 
-    transport = create_transport(args, config)
+    if (args.transport or config.get("transport")) == "simulator":
+        print(
+            "send --transport simulator is disabled because it cannot reach an existing browser session; "
+            "start `bridge.py serve --transport simulator` and use `bridge.py hook --state ...` or write JSON to the daemon port instead",
+            file=sys.stderr,
+        )
+        return 2
+
+    transport = create_transport(args, config, start_simulator=False)
     ok = transport.send(state, source=args.source, session=args.session, message=args.message)
     transport.close()
     print(f"{'ok' if ok else 'error'} {state}")
@@ -166,6 +188,14 @@ def command_hook(args: argparse.Namespace) -> int:
         return 0
 
     if args.direct:
+        if (args.transport or config.get("transport")) == "simulator":
+            print(
+                "hook --direct --transport simulator is disabled because it would create a private transient event server; "
+                "start `bridge.py serve --transport simulator` and send to that daemon instead",
+                file=sys.stderr,
+            )
+            return 2
+
         transport = create_transport(args, config)
         ok = transport.send(
             state,
@@ -176,6 +206,8 @@ def command_hook(args: argparse.Namespace) -> int:
         transport.close()
         return 0 if ok else 1
 
+    local_host = get_local_host(args, config)
+    local_port = get_local_port(args, config)
     ok = send_local(
         {
             "state": state,
@@ -183,8 +215,8 @@ def command_hook(args: argparse.Namespace) -> int:
             "session": args.session or payload.get("session_id") or payload.get("session"),
             "message": args.message or payload.get("message"),
         },
-        args.local_host,
-        args.local_port,
+        local_host,
+        local_port,
         args.timeout or 0.35,
     )
     return 0 if ok else 1
@@ -224,8 +256,8 @@ class StatusLightServer(socketserver.ThreadingTCPServer):
 def command_serve(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     transport = create_transport(args, config)
-    local_host = args.local_host
-    local_port = args.local_port
+    local_host = get_local_host(args, config)
+    local_port = get_local_port(args, config)
 
     try:
         with StatusLightServer((local_host, local_port), StatusLightRequestHandler, transport) as server:
@@ -273,14 +305,14 @@ def build_parser() -> argparse.ArgumentParser:
     hook_parser.add_argument("--session", help="Session ID")
     hook_parser.add_argument("--message", help="Message for logs")
     hook_parser.add_argument("--direct", action="store_true", help="Send directly to device instead of local daemon")
-    hook_parser.add_argument("--local-host", default=DEFAULT_LOCAL_HOST, help="Local daemon host")
-    hook_parser.add_argument("--local-port", type=int, default=DEFAULT_LOCAL_PORT, help="Local daemon port")
+    hook_parser.add_argument("--local-host", help="Local daemon host; defaults to daemon.host in config or 127.0.0.1")
+    hook_parser.add_argument("--local-port", type=int, help="Local daemon port; defaults to daemon.port in config or 47800")
     hook_parser.set_defaults(func=command_hook)
 
     serve_parser = subparsers.add_parser("serve", help="Run local protocol daemon and forward to device")
     add_common_transport_args(serve_parser)
-    serve_parser.add_argument("--local-host", default=DEFAULT_LOCAL_HOST, help="Local protocol host")
-    serve_parser.add_argument("--local-port", type=int, default=DEFAULT_LOCAL_PORT, help="Local protocol port")
+    serve_parser.add_argument("--local-host", help="Local protocol host; defaults to daemon.host in config or 127.0.0.1")
+    serve_parser.add_argument("--local-port", type=int, help="Local protocol port; defaults to daemon.port in config or 47800")
     serve_parser.set_defaults(func=command_serve)
 
     return parser

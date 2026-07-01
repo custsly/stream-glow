@@ -8,7 +8,7 @@
 - 支持 Claude Code、Codex 等 AI 工具适配器
 - 支持 Wi-Fi TCP 与 ESP32-C3 原生 BLE 两种设备传输
 - Python 环境使用 `uv` 管理
-- 推荐使用本地 daemon，避免 Hook 高频触发时反复扫描/连接 BLE
+- 推荐使用本地 daemon，daemon 会在 BLE 模式下串行发送并尽量复用 BLE 设备扫描结果/连接，降低高频 Hook 的扫描和连接开销
 
 ---
 
@@ -141,7 +141,7 @@ BLE 参数：
 - 设备名：`STREAMGLOW`
 - Service UUID：`0000FFE0-0000-1000-8000-00805F9B34FB`
 - Characteristic UUID：`0000FFE1-0000-1000-8000-00805F9B34FB`
-- 广播超时：`300s`
+- 广播策略：默认持续广播，方便 daemon 随时发现设备
 - 写入内容：通用状态协议 JSON 行，例如 `{"state":"thinking","source":"claude"}`
 
 Arduino 依赖：
@@ -214,6 +214,8 @@ uv run bridge.py serve --transport tcp --host 192.168.1.100 --port 47800 --local
 ```
 
 ### Simulator daemon（无需硬件，查看真实 Hook 效果）
+
+`send --transport simulator` 会临时创建私有事件服务，浏览器无法接收到，因此已禁用。模拟器应使用 daemon 路径：
 
 ```bash
 uv run bridge.py serve --transport simulator --local-host 127.0.0.1 --local-port 47810 --simulator-host 127.0.0.1 --simulator-port 47801
@@ -334,11 +336,18 @@ printf '{"state":"busy","source":"codex","message":"running command"}\n' | nc 12
 cp config.example.json config.json
 ```
 
+`config.json` 中的 `daemon.host` / `daemon.port` 会同时影响：
+
+- `serve --config config.json` 的监听地址
+- `hook --config config.json` 向本地 daemon 发送状态的地址
+
+命令行显式传入的 `--local-host` / `--local-port` 优先级最高。
+
 使用配置：
 
 ```bash
 uv run bridge.py serve --config config.json
-uv run bridge.py hook --config config.json --adapter claude
+uv run bridge.py hook --config config.json --adapter claude --state busy
 ```
 
 ---
