@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>StreamGlow Simulator / 流光模拟器</title>
+  <link rel="icon" href="./streamglow-icon.svg" type="image/svg+xml" />
   <style>
     :root {
       --bg: #080b10;
@@ -79,6 +80,7 @@
       box-shadow: 0 30px 90px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
       border-radius: var(--radius);
       backdrop-filter: blur(18px);
+      min-width: 0;
     }
 
     .intro {
@@ -97,6 +99,28 @@
       font-weight: 900;
       letter-spacing: -8px;
       pointer-events: none;
+    }
+
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      min-width: 0;
+    }
+
+    .brand-icon {
+      width: clamp(70px, 9vw, 104px);
+      aspect-ratio: 1;
+      flex: 0 0 auto;
+      display: block;
+      filter: drop-shadow(0 18px 34px rgba(69, 255, 145, 0.2)) drop-shadow(0 0 26px rgba(107, 228, 255, 0.18));
+    }
+
+    .brand-lockup h1 {
+      min-width: 0;
+      font-size: 72px;
+      letter-spacing: -0.06em;
+      overflow-wrap: anywhere;
     }
 
     .kicker {
@@ -446,11 +470,31 @@
       .hero, .controls {
         grid-template-columns: 1fr;
       }
+      .brand-lockup h1 {
+        font-size: 66px;
+      }
       .state-meaning {
         text-align: left;
       }
       .current-state {
         flex-direction: column;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .brand-lockup {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 12px;
+      }
+
+      .brand-icon {
+        width: 64px;
+      }
+
+      .brand-lockup h1 {
+        font-size: 44px;
+        line-height: 1;
       }
     }
 
@@ -480,7 +524,42 @@
     <section class="hero">
       <div class="card intro">
         <div class="kicker">StreamGlow Simulator</div>
-        <h1>StreamGlow <span class="cn-title">流光</span></h1>
+        <div class="brand-lockup">
+          <svg class="brand-icon" viewBox="0 0 128 128" role="img" aria-label="StreamGlow icon">
+            <defs>
+              <linearGradient id="brandPanel" x1="18" y1="12" x2="110" y2="116" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#172435" />
+                <stop offset="0.55" stop-color="#08111b" />
+                <stop offset="1" stop-color="#020609" />
+              </linearGradient>
+              <linearGradient id="brandRim" x1="24" y1="16" x2="104" y2="112" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#79efff" />
+                <stop offset="0.5" stop-color="#45ff91" />
+                <stop offset="1" stop-color="#ffd64d" />
+              </linearGradient>
+              <filter id="brandSoftGlow" x="-45%" y="-45%" width="190%" height="190%">
+                <feGaussianBlur stdDeviation="5.5" result="blur" />
+                <feColorMatrix in="blur" values="0 0 0 0 0.35 0 0 0 0 1 0 0 0 0 0.82 0 0 0 0.75 0" />
+                <feMerge>
+                  <feMergeNode />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+            <rect x="12" y="12" width="104" height="104" rx="26" fill="url(#brandPanel)" />
+            <rect x="13.5" y="13.5" width="101" height="101" rx="24.5" fill="none" stroke="url(#brandRim)" stroke-width="3" />
+            <path d="M34 38h60" stroke="#6be4ff" stroke-width="4" stroke-linecap="round" opacity="0.6" filter="url(#brandSoftGlow)" />
+            <path d="M31 78c11-17 22-17 33 0s22 17 33 0" fill="none" stroke="#dffbff" stroke-width="7" stroke-linecap="round" opacity="0.95" />
+            <path d="M31 78c11-17 22-17 33 0s22 17 33 0" fill="none" stroke="#45ff91" stroke-width="3" stroke-linecap="round" opacity="0.85" filter="url(#brandSoftGlow)" />
+            <circle cx="38" cy="58" r="11" fill="#ff3b4f" />
+            <circle cx="64" cy="58" r="11" fill="#ffd64d" />
+            <circle cx="90" cy="58" r="11" fill="#45ff91" />
+            <circle cx="34" cy="54" r="3.3" fill="#fff" opacity="0.64" />
+            <circle cx="60" cy="54" r="3.3" fill="#fff" opacity="0.72" />
+            <circle cx="86" cy="54" r="3.3" fill="#fff" opacity="0.74" />
+          </svg>
+          <h1>StreamGlow <span class="cn-title">流光</span></h1>
+        </div>
         <p class="subtitle">
           一个无需连接 ESP32-C3 的纯前端灯效模拟器。点击状态按钮或输入通用状态协议 JSON，预览红、黄、绿三颗 LED 的默认灯效。
         </p>
