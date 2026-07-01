@@ -45,6 +45,12 @@ class SimulatorHub:
 class SimulatorEventHandler(BaseHTTPRequestHandler):
     hub: SimulatorHub
 
+    def handle(self) -> None:
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError):
+            return None
+
     def log_message(self, format: str, *args: Any) -> None:
         return None
 
@@ -95,7 +101,9 @@ class SimulatorEventHandler(BaseHTTPRequestHandler):
                 data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
                 self.wfile.write(f"event: state\ndata: {data}\n\n".encode("utf-8"))
                 self.wfile.flush()
-        except Exception:
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
             self.hub.unsubscribe(subscriber)
 
 
