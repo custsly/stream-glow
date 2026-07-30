@@ -2,8 +2,11 @@
 import argparse
 import importlib
 import json
+import queue
+import socket
 import socketserver
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Optional, Protocol
 
@@ -14,11 +17,64 @@ from transport.tcp import TcpTransport
 VALID_STATES = {"session_start", "off", "thinking", "generating", "busy", "success", "error", "alarm"}
 DEFAULT_LOCAL_HOST = "127.0.0.1"
 DEFAULT_LOCAL_PORT = 47800
+MAX_FRAME_BYTES = 512
+LOCAL_READ_TIMEOUT = 2.0
+SEND_QUEUE_SIZE = 128
 
 
 class Transport(Protocol):
     def send(self, state: str, **metadata: Any) -> bool: ...
     def close(self) -> None: ...
+
+
+class QueuedTransport:
+    def __init__(self, transport: Transport, maxsize: int = SEND_QUEUE_SIZE):
+        self._transport = transport
+        self._queue: queue.Queue[dict[str, Any] | None] = queue.Queue(maxsize=maxsize)
+        self._thread = threading.Thread(target=self._run, name="streamglow-transport-worker", daemon=True)
+        self._closed = False
+        self._thread.start()
+
+    def send(self, state: str, **metadata: Any) -> bool:
+        if self._closed:
+            return False
+
+        done = threading.Event()
+        item: dict[str, Any] = {
+            "state": state,
+            "metadata": metadata,
+            "done": done,
+            "ok": False,
+        }
+        try:
+            self._queue.put(item, timeout=LOCAL_READ_TIMEOUT)
+        except queue.Full:
+            print("send queue is full", file=sys.stderr)
+            return False
+
+        done.wait()
+        return bool(item["ok"])
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            self._queue.put(None, timeout=LOCAL_READ_TIMEOUT)
+        except queue.Full:
+            pass
+        self._thread.join(timeout=LOCAL_READ_TIMEOUT)
+        self._transport.close()
+
+    def _run(self) -> None:
+        while True:
+            item = self._queue.get()
+            if item is None:
+                return
+            try:
+                item["ok"] = self._transport.send(item["state"], **item["metadata"])
+            finally:
+                item["done"].set()
 
 
 def load_stdin_json() -> dict[str, Any]:
@@ -41,6 +97,9 @@ def load_config(path: Optional[str]) -> dict[str, Any]:
 
 
 def parse_protocol_message(raw: str) -> dict[str, Any]:
+    if len(raw.encode("utf-8")) > MAX_FRAME_BYTES:
+        raise ValueError("payload-too-large")
+
     text = raw.strip()
     if not text:
         return {}
@@ -85,12 +144,18 @@ def daemon_config(config: dict[str, Any]) -> dict[str, Any]:
     return config.get("daemon", {}) if isinstance(config.get("daemon", {}), dict) else {}
 
 
-def get_local_host(args: argparse.Namespace, config: dict[str, Any]) -> str:
-    return args.local_host or daemon_config(config).get("host") or DEFAULT_LOCAL_HOST
-
-
 def get_local_port(args: argparse.Namespace, config: dict[str, Any]) -> int:
-    return args.local_port or daemon_config(config).get("port") or DEFAULT_LOCAL_PORT
+    daemon_port = daemon_config(config).get("port")
+    return args.local_port if args.local_port is not None else daemon_port if daemon_port is not None else DEFAULT_LOCAL_PORT
+
+
+def get_local_host(args: argparse.Namespace, config: dict[str, Any]) -> str:
+    daemon_host = daemon_config(config).get("host")
+    return args.local_host if args.local_host is not None else daemon_host if daemon_host is not None else DEFAULT_LOCAL_HOST
+
+
+def get_arg_or_config(value: Any, config_value: Any, default: Any) -> Any:
+    return value if value is not None else config_value if config_value is not None else default
 
 
 def load_adapter(name: str):
@@ -112,18 +177,18 @@ def create_transport(args: argparse.Namespace, config: dict[str, Any], *, start_
     if transport_name == "tcp":
         tcp_config = config.get("tcp", {})
         return TcpTransport(
-            host=args.host or tcp_config.get("host", "127.0.0.1"),
-            port=args.port or tcp_config.get("port", 47800),
-            timeout=args.timeout or tcp_config.get("timeout", 0.35),
+            host=get_arg_or_config(args.host, tcp_config.get("host"), "127.0.0.1"),
+            port=get_arg_or_config(args.port, tcp_config.get("port"), 47800),
+            timeout=get_arg_or_config(args.timeout, tcp_config.get("timeout"), 0.35),
         )
 
     if transport_name == "ble":
         ble_config = config.get("ble", {})
         return BleTransport(
-            device_name=args.ble_device or ble_config.get("device_name", "STREAMGLOW"),
-            characteristic_uuid=args.ble_char or ble_config.get("characteristic_uuid", DEFAULT_CHARACTERISTIC_UUID),
-            scan_timeout=args.scan_timeout or ble_config.get("scan_timeout", 5.0),
-            write_timeout=args.timeout or ble_config.get("write_timeout", 5.0),
+            device_name=get_arg_or_config(args.ble_device, ble_config.get("device_name"), "STREAMGLOW"),
+            characteristic_uuid=get_arg_or_config(args.ble_char, ble_config.get("characteristic_uuid"), DEFAULT_CHARACTERISTIC_UUID),
+            scan_timeout=get_arg_or_config(args.scan_timeout, ble_config.get("scan_timeout"), 5.0),
+            write_timeout=get_arg_or_config(args.timeout, ble_config.get("write_timeout"), 5.0),
         )
 
     if transport_name == "simulator":
@@ -131,8 +196,8 @@ def create_transport(args: argparse.Namespace, config: dict[str, Any], *, start_
             raise ValueError("send --transport simulator would create a private transient event server; start `bridge.py serve --transport simulator` and send to that daemon instead")
         simulator_config = config.get("simulator", {})
         transport = SimulatorTransport(
-            event_host=args.simulator_host or simulator_config.get("host", "127.0.0.1"),
-            event_port=args.simulator_port or simulator_config.get("port", 47801),
+            event_host=get_arg_or_config(args.simulator_host, simulator_config.get("host"), "127.0.0.1"),
+            event_port=get_arg_or_config(args.simulator_port, simulator_config.get("port"), 47801),
         )
         transport.start()
         return transport
@@ -142,16 +207,21 @@ def create_transport(args: argparse.Namespace, config: dict[str, Any], *, start_
 
 def send_local(payload: dict[str, Any], host: str, port: int, timeout: float) -> bool:
     message = json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
+    if len(message.encode("utf-8")) > MAX_FRAME_BYTES:
+        print("local daemon send failed: payload-too-large", file=sys.stderr)
+        return False
     try:
-        import socket
-
         with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
             sock.sendall(message.encode("utf-8"))
             try:
-                sock.recv(512)
-            except OSError:
-                pass
-        return True
+                response = sock.recv(MAX_FRAME_BYTES)
+                if not response:
+                    return False
+                payload = json.loads(response.decode("utf-8"))
+                return bool(payload.get("ok"))
+            except (OSError, json.JSONDecodeError):
+                return False
     except OSError as exc:
         print(f"local daemon send failed: {exc}", file=sys.stderr)
         return False
@@ -217,15 +287,19 @@ def command_hook(args: argparse.Namespace) -> int:
         },
         local_host,
         local_port,
-        args.timeout or 0.35,
+        args.timeout if args.timeout is not None else 0.35,
     )
     return 0 if ok else 1
 
 
 class StatusLightRequestHandler(socketserver.StreamRequestHandler):
+    def setup(self) -> None:
+        super().setup()
+        self.request.settimeout(LOCAL_READ_TIMEOUT)
+
     def handle(self) -> None:
-        line = self.rfile.readline(4096).decode("utf-8", errors="replace")
         try:
+            line = self.rfile.readline(MAX_FRAME_BYTES + 1).decode("utf-8", errors="replace")
             payload = parse_protocol_message(line)
             state = normalize_state(payload.get("state"))
             if not state:
@@ -247,6 +321,8 @@ class StatusLightRequestHandler(socketserver.StreamRequestHandler):
 
 class StatusLightServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
+    daemon_threads = True
+    block_on_close = False
 
     def __init__(self, server_address: tuple[str, int], request_handler_class, transport: Transport):
         super().__init__(server_address, request_handler_class)
@@ -255,9 +331,10 @@ class StatusLightServer(socketserver.ThreadingTCPServer):
 
 def command_serve(args: argparse.Namespace) -> int:
     config = load_config(args.config)
-    transport = create_transport(args, config)
     local_host = get_local_host(args, config)
     local_port = get_local_port(args, config)
+    reject_tcp_self_forwarding(args, config, local_host, local_port)
+    transport = QueuedTransport(create_transport(args, config))
 
     try:
         with StatusLightServer((local_host, local_port), StatusLightRequestHandler, transport) as server:
@@ -270,6 +347,37 @@ def command_serve(args: argparse.Namespace) -> int:
     finally:
         transport.close()
     return 0
+
+
+def reject_tcp_self_forwarding(args: argparse.Namespace, config: dict[str, Any], local_host: str, local_port: int) -> None:
+    transport_name = args.transport or config.get("transport") or "tcp"
+    if transport_name != "tcp":
+        return
+
+    tcp_config = config.get("tcp", {})
+    device_host = get_arg_or_config(args.host, tcp_config.get("host"), "127.0.0.1")
+    device_port = get_arg_or_config(args.port, tcp_config.get("port"), 47800)
+    if int(device_port) != int(local_port):
+        return
+
+    if hosts_overlap(local_host, device_host):
+        raise ValueError(
+            "tcp transport target matches the local daemon address; "
+            "pass the ESP32 LAN IP with --host or change --local-port"
+        )
+
+
+def hosts_overlap(left: str, right: str) -> bool:
+    if left in {"0.0.0.0", "::", ""}:
+        return True
+    try:
+        left_infos = socket.getaddrinfo(left, None, type=socket.SOCK_STREAM)
+        right_infos = socket.getaddrinfo(right, None, type=socket.SOCK_STREAM)
+        left_addrs = {info[4][0] for info in left_infos}
+        right_addrs = {info[4][0] for info in right_infos}
+        return bool(left_addrs & right_addrs)
+    except OSError:
+        return left == right
 
 
 def add_common_transport_args(parser: argparse.ArgumentParser) -> None:
@@ -321,7 +429,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
-    return args.func(args)
+    try:
+        return args.func(args)
+    except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

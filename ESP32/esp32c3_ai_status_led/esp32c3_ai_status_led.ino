@@ -19,8 +19,8 @@
 #include <WiFi.h>
 
 // ===== Wi-Fi settings =====
-const char *WIFI_SSID = "Redmi_1008";
-const char *WIFI_PASSWORD = "888123123";
+const char *WIFI_SSID = "YOUR_WIFI_SSID";
+const char *WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
 // ===== LED pins =====
 // Change these to match your ESP32-C3 board wiring.

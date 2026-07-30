@@ -9,6 +9,7 @@ from typing import Any
 
 DEFAULT_SERVICE_UUID = "0000FFE0-0000-1000-8000-00805F9B34FB"
 DEFAULT_CHARACTERISTIC_UUID = "0000FFE1-0000-1000-8000-00805F9B34FB"
+MAX_FRAME_BYTES = 512
 
 
 @dataclass
@@ -26,17 +27,23 @@ class BleTransport:
 
     def send(self, state: str, **metadata: Any) -> bool:
         payload = {"state": state, **{key: value for key, value in metadata.items() if value is not None}}
+        message = json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
+        if len(message.encode("utf-8")) > MAX_FRAME_BYTES:
+            print("BLE send failed: payload-too-large")
+            return False
+
         with self._lock:
             if self._closed:
                 print("BLE send failed: transport is closed")
                 return False
             self._ensure_loop()
             assert self._loop is not None
-            future = asyncio.run_coroutine_threadsafe(self._send_async(payload), self._loop)
+            future = asyncio.run_coroutine_threadsafe(self._send_async(message), self._loop)
             try:
                 return future.result(timeout=self.scan_timeout + self.write_timeout + 3.0)
             except Exception as exc:
                 print(f"BLE send failed: {exc}")
+                future.cancel()
                 self._reset_client()
                 return False
 
@@ -53,13 +60,12 @@ class BleTransport:
         asyncio.set_event_loop(self._loop)
         self._loop.run_forever()
 
-    async def _send_async(self, payload: dict[str, Any]) -> bool:
+    async def _send_async(self, message: str) -> bool:
         client = await self._ensure_client()
         if client is None:
             return False
 
         try:
-            message = json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
             await client.write_gatt_char(self.characteristic_uuid, message.encode("utf-8"), response=True)
             return True
         except Exception as exc:

@@ -733,8 +733,7 @@
           yellowLed.style.animation = 'startFlash 260ms ease-out 1';
           greenLed.style.animation = 'startFlash 260ms ease-out 1';
           sessionTimer = setTimeout(() => {
-            clearAnimations();
-            setLed('0.08', '0.08', '1');
+            applyState('success', source, message);
           }, 280);
           break;
         case 'thinking':

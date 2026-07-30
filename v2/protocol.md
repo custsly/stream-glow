@@ -29,6 +29,7 @@ Default LED effects follow PromLight quickstart defaults.
 - **Address**: LAN IP of the ESP32-C3 TCP firmware, or `127.0.0.1` for the local daemon
 - **Port**: `47800` by default
 - **Framing**: One UTF-8 JSON line per message, terminated with `\n`
+- **Max frame size**: 512 UTF-8 bytes, including the trailing newline
 - **Connection**: Connect → send → read optional response → close
 
 ### Request Format

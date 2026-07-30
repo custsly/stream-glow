@@ -10,6 +10,7 @@
 */
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <WiFi.h>
 
 // ===== Wi-Fi settings =====
@@ -26,6 +27,8 @@ const uint8_t PIN_GREEN = 7;
 const bool ACTIVE_LOW = false;
 
 const uint16_t TCP_PORT = 47800;
+const size_t MAX_JSON_BYTES = 512;
+const unsigned long CLIENT_TIMEOUT_MS = 2000;
 WiFiServer server(TCP_PORT);
 
 enum AiState {
@@ -73,37 +76,28 @@ void setState(AiState nextState, const String &name, const String &source = "unk
   Serial.println(currentSource);
 }
 
-String extractJsonString(const String &json, const String &key) {
-  String pattern = "\"" + key + "\"";
-  int keyIndex = json.indexOf(pattern);
-  if (keyIndex < 0) {
-    return "";
-  }
-
-  int colon = json.indexOf(':', keyIndex + pattern.length());
-  if (colon < 0) {
-    return "";
-  }
-
-  int firstQuote = json.indexOf('"', colon + 1);
-  int secondQuote = json.indexOf('"', firstQuote + 1);
-  if (firstQuote < 0 || secondQuote <= firstQuote) {
-    return "";
-  }
-
-  return json.substring(firstQuote + 1, secondQuote);
-}
-
 bool parseStateMessage(const String &line, String &state, String &source) {
   String message = line;
   message.trim();
 
-  if (!message.startsWith("{") || !message.endsWith("}")) {
+  if (message.length() == 0 || message.length() > MAX_JSON_BYTES) {
     return false;
   }
 
-  state = extractJsonString(message, "state");
-  source = extractJsonString(message, "source");
+  StaticJsonDocument<MAX_JSON_BYTES> doc;
+  DeserializationError error = deserializeJson(doc, message);
+  if (error || !doc.is<JsonObject>()) {
+    return false;
+  }
+
+  const char *stateValue = doc["state"];
+  if (stateValue == nullptr) {
+    return false;
+  }
+
+  state = stateValue;
+  const char *sourceValue = doc["source"];
+  source = sourceValue == nullptr ? "" : sourceValue;
   if (source.length() == 0) {
     source = "unknown";
   }
@@ -236,8 +230,9 @@ void writeJsonResponse(WiFiClient &client, bool ok, const String &detail) {
 void handleClient(WiFiClient &client) {
   String line;
   unsigned long lastClientActivity = millis();
+  bool done = false;
 
-  while (client.connected()) {
+  while (client.connected() && !done) {
     updateLedAnimation();
 
     while (client.available()) {
@@ -256,19 +251,25 @@ void handleClient(WiFiClient &client) {
           } else {
             writeJsonResponse(client, false, "unknown-state");
           }
+          done = true;
         }
         line = "";
-      } else if (line.length() < 512) {
+      } else if (line.length() < MAX_JSON_BYTES) {
         line += c;
+      } else {
+        writeJsonResponse(client, false, "payload-too-large");
+        done = true;
       }
     }
 
-    if (millis() - lastClientActivity > 30000) {
+    if (millis() - lastClientActivity > CLIENT_TIMEOUT_MS) {
       client.stop();
     }
 
     delay(5);
   }
+
+  client.stop();
 }
 
 void connectWifi() {

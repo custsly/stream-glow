@@ -13,7 +13,9 @@
 */
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <NimBLEDevice.h>
+#include <freertos/queue.h>
 
 // ===== LED pins =====
 const uint8_t PIN_RED = 5;
@@ -26,6 +28,7 @@ const bool ACTIVE_LOW = false;
 const char *BLE_DEVICE_NAME = "STREAMGLOW";
 const char *BLE_SERVICE_UUID = "0000FFE0-0000-1000-8000-00805F9B34FB";
 const char *BLE_CHAR_UUID = "0000FFE1-0000-1000-8000-00805F9B34FB";
+const size_t MAX_JSON_BYTES = 512;
 // StreamGlow is a status light, so it advertises continuously by default.
 // Set to a positive value only if you explicitly want advertising to stop after a timeout.
 const unsigned long BLE_ADV_TIMEOUT_MS = 0;
@@ -49,6 +52,12 @@ unsigned long advertisingStartedMs = 0;
 bool deviceConnected = false;
 bool advertisingActive = false;
 NimBLECharacteristic *statusCharacteristic = nullptr;
+QueueHandle_t statusQueue = nullptr;
+
+struct StatusCommand {
+  char state[20];
+  char source[32];
+};
 
 void writeLed(uint8_t pin, uint8_t brightness) {
   if (ACTIVE_LOW) {
@@ -88,37 +97,28 @@ void setState(AiState nextState, const String &name, const String &source = "unk
   notifyState();
 }
 
-String extractJsonString(const String &json, const String &key) {
-  String pattern = "\"" + key + "\"";
-  int keyIndex = json.indexOf(pattern);
-  if (keyIndex < 0) {
-    return "";
-  }
-
-  int colon = json.indexOf(':', keyIndex + pattern.length());
-  if (colon < 0) {
-    return "";
-  }
-
-  int firstQuote = json.indexOf('"', colon + 1);
-  int secondQuote = json.indexOf('"', firstQuote + 1);
-  if (firstQuote < 0 || secondQuote <= firstQuote) {
-    return "";
-  }
-
-  return json.substring(firstQuote + 1, secondQuote);
-}
-
 bool parseStateMessage(const String &line, String &state, String &source) {
   String message = line;
   message.trim();
 
-  if (!message.startsWith("{") || !message.endsWith("}")) {
+  if (message.length() == 0 || message.length() > MAX_JSON_BYTES) {
     return false;
   }
 
-  state = extractJsonString(message, "state");
-  source = extractJsonString(message, "source");
+  StaticJsonDocument<MAX_JSON_BYTES> doc;
+  DeserializationError error = deserializeJson(doc, message);
+  if (error || !doc.is<JsonObject>()) {
+    return false;
+  }
+
+  const char *stateValue = doc["state"];
+  if (stateValue == nullptr) {
+    return false;
+  }
+
+  state = stateValue;
+  const char *sourceValue = doc["source"];
+  source = sourceValue == nullptr ? "" : sourceValue;
   if (source.length() == 0) {
     source = "unknown";
   }
@@ -242,13 +242,13 @@ void startAdvertising() {
 }
 
 class StatusServerCallbacks : public NimBLEServerCallbacks {
-  void onConnect(NimBLEServer *server) override {
+  void onConnect(NimBLEServer *server, NimBLEConnInfo &connInfo) override {
     deviceConnected = true;
     advertisingActive = false;
     Serial.println("BLE client connected");
   }
 
-  void onDisconnect(NimBLEServer *server) override {
+  void onDisconnect(NimBLEServer *server, NimBLEConnInfo &connInfo, int reason) override {
     deviceConnected = false;
     Serial.println("BLE client disconnected");
     startAdvertising();
@@ -256,7 +256,7 @@ class StatusServerCallbacks : public NimBLEServerCallbacks {
 };
 
 class StatusCharacteristicCallbacks : public NimBLECharacteristicCallbacks {
-  void onWrite(NimBLECharacteristic *characteristic) override {
+  void onWrite(NimBLECharacteristic *characteristic, NimBLEConnInfo &connInfo) override {
     std::string value = characteristic->getValue();
     if (value.empty()) {
       return;
@@ -270,13 +270,18 @@ class StatusCharacteristicCallbacks : public NimBLECharacteristicCallbacks {
     String source;
     if (!parseStateMessage(line, state, source)) {
       Serial.println("Bad JSON state message");
-    } else if (!applyState(state, source)) {
-      Serial.print("Unknown state: ");
-      Serial.println(state);
+      return;
+    }
+
+    StatusCommand command;
+    state.toCharArray(command.state, sizeof(command.state));
+    source.toCharArray(command.source, sizeof(command.source));
+    if (statusQueue == nullptr || xQueueSend(statusQueue, &command, 0) != pdTRUE) {
+      Serial.println("Status queue full");
     }
   }
 
-  void onRead(NimBLECharacteristic *characteristic) override {
+  void onRead(NimBLECharacteristic *characteristic, NimBLEConnInfo &connInfo) override {
     String payload = "{\"state\":\"" + currentStateName + "\"}";
     characteristic->setValue(payload.c_str());
   }
@@ -315,6 +320,7 @@ void setup() {
   pinMode(PIN_GREEN, OUTPUT);
   setRgb(0, 0, 0);
   stateStartedMs = millis();
+  statusQueue = xQueueCreate(8, sizeof(StatusCommand));
 
   setupBle();
 
@@ -325,6 +331,16 @@ void setup() {
 }
 
 void loop() {
+  StatusCommand command;
+  while (statusQueue != nullptr && xQueueReceive(statusQueue, &command, 0) == pdTRUE) {
+    String state = String(command.state);
+    String source = String(command.source);
+    if (!applyState(state, source)) {
+      Serial.print("Unknown state: ");
+      Serial.println(state);
+    }
+  }
+
   updateLedAnimation();
 
   if (BLE_ADV_TIMEOUT_MS > 0 && advertisingActive && !deviceConnected && millis() - advertisingStartedMs > BLE_ADV_TIMEOUT_MS) {
